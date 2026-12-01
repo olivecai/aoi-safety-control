@@ -41,7 +41,7 @@ SWITCHING_SIMULATION =[SWITCHING^1]
 CBF_SIMULATION = [USE_CLF_CBF_LOCAL_LIMIT]
 LOSSLESS_SIMULATION=[LOSSLESS^1]
 AOI_SIMULATION=[AOI_AWARE]
-RANDOM_SEEDS = [RNG_SEED+i for i in range(100)] # you can add more random seeds to this list to run multiple runs of the same simulation with different random seeds, and then take the mean and variance of the results
+RANDOM_SEEDS = [RNG_SEED+i for i in range(1)] # you can add more random seeds to this list to run multiple runs of the same simulation with different random seeds, and then take the mean and variance of the results
 
 
 HIST_SIMULATION = [(1, 1)]      # list of (n_x, n_u) history lengths, e.g. [(0, 0), (1, 1), (3, 3)]

@@ -142,5 +142,8 @@ def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, ge
             print("LOG u_local", u_local, "u_remote", u_remote)
             print(f"LOG aoi_f: {aoi_f}, aoi_b: {aoi_b}")
 
+        if use_filter and use_clf:
+            clf = {zt: clf_params(A_plant[zt], B_plant[zt], n_x=n_x, n_u=n_u, equilibrium=equilibrium, aoi=current_aoi) for zt in modes}
+
     simulate_run.last_log = log
     return tracked_y_remote

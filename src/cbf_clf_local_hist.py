@@ -1,3 +1,6 @@
+# IMPORTANT NOTE NOV 30 i commented out the local limit CBF in the convex optimization solving
+
+
 '''
 Local-limit CBF (wall disc + AoI-shrinking local disc) with a soft CLF, where the augmented
 state keeps a CHOSEN number of past steps:
@@ -45,10 +48,16 @@ def build_augmented(Ap, Bp, n_x=1, n_u=1):
     return A_z, B_z
 
 def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.0,
-               eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, verbose=False):
+               eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, verbose=False, aoi=1):
     n, m = Ap.shape[0], Bp.shape[1]
     A_z, B_z = build_augmented(Ap, Bp, n_x, n_u)
-    w = 3000 # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
+
+   
+    slope = -0.3
+    bd_lower, bd_upper = 5,10
+    aoi_weight = bd_lower + (bd_upper-bd_lower)/(1+np.e**(slope*(aoi-AOI_THRESHOLD)))
+
+    w = 1000*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
     wv = 1
     if equilibrium == "tracking":
         diag = [w * q_pos, q_vel] + [stale_scale * w * q_pos, stale_scale * q_vel] * n_x
@@ -151,7 +160,7 @@ def make(n_aug, use_clf=True):
     r = cp.Parameter(nonneg=True)
 
     constraints = [cp.norm(CpApxp + CpBp * u) <= rho,       # wall disc
-                   cp.norm(CpBp * u - diff) <= r    # local disc, == ||y_next - y_t|| <= r
+                #    cp.norm(CpBp * u - diff) <= r    # local disc, == ||y_next - y_t|| <= r
                    ]        
     objective = cp.sum_squares(u - u_r)
 
@@ -210,8 +219,12 @@ def get_u_cbf(solve, x_plant, u_remote, Ap, Bp, Cp, y_remote, u_prev, R=SAFE_SET
 
     y_t = np.asarray(y_remote).ravel()
     CpApxp = (Cp @ Ap @ x_plant).ravel()
+
+    # below is dead code
     diff = y_t - CpApxp
     r = local_radius(current_aoi)
+
+
     rho = np.sqrt(max(R**2 - (1 - gamma) * (R**2 - y_t @ y_t), 0))
 
     if z is None:
