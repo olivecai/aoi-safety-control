@@ -16,7 +16,7 @@ Per-step diagnostics are stored in simulate_run.last_log.
 '''
 from experiment_go import *
 from building_block import *
-from cbf_clf_local_hist import build_augmented, clf_params, History
+from cbf_clf_augmented_state import build_augmented, clf_params, History
 
 import numpy as np
 

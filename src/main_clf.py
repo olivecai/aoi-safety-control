@@ -3,18 +3,68 @@ Instructions:
 Edit `src/experiment_go.py`. Save the file. Then `python3 src/main_clf.py`
 
 Runs the local-limit CBF + CLF with a chosen history length (n_x past states, n_u past commands).
+
+Each execution saves its data to data/<timestamp>/, one .npz file per configuration.
 '''
 
 from experiment_go import *
 from building_block import *
 from clf_hist import simulate_run
-from cbf_clf_local_hist import make, get_u_cbf
+from cbf_clf_augmented_state import make, get_u_cbf
+
+import json
+import re
+from datetime import datetime
+from pathlib import Path
 
 import cvxpy as cp
 import numpy as np
 import matplotlib.pyplot as plt
 
 from matplotlib.widgets import CheckButtons
+
+DATA_DIR = Path("data")  # relative to the directory you run the script from
+
+
+def to_array(value):
+    '''
+    convert a logged value to an array that loads without pickle (None -> nan)
+    '''
+    try:
+        return np.asarray(value, dtype=float)
+    except (TypeError, ValueError):
+        pass
+    try:
+        arr = np.asarray(value)
+        if arr.dtype != object:
+            return arr
+    except ValueError:
+        pass
+    # ragged or mixed data (e.g. vectors with None entries): store as a JSON string
+    return np.asarray(json.dumps(value, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
+
+
+def save_config(run_dir, index, name, Y, seed_logs, h_seq, meta):
+    '''
+    save all seeds of one configuration.
+    keys: Y (seed first axis), Y_mean, Y_var, h_seq, seeds, meta, seed<seed>__<log key>
+    '''
+    arrays = {
+        "Y": np.asarray(Y),
+        "Y_mean": np.mean(Y, axis=0),
+        "Y_var": np.var(Y, axis=0),
+        "h_seq": h_seq,
+        "seeds": np.asarray(RANDOM_SEEDS),
+        "meta": np.asarray(json.dumps({"name": name, **meta}, default=str)),
+    }
+    for seed, log in zip(RANDOM_SEEDS, seed_logs):
+        for key, value in log.items():
+            arrays[f"seed{seed}__{key}"] = to_array(value)
+
+    safe_name = re.sub(r"[^A-Za-z0-9._=-]+", "_", name).strip("_")
+    path = run_dir / f"{index:03d}_{safe_name}.npz"
+    np.savez_compressed(path, **arrays)
+    print(f"saved {path}")
 
 
 def generate_human_reference(N=N_s, radius=HUMAN_DESIRED_TRAJ_RADIUS, distance_from_boundary=SAFE_SET_EPSILON, turns=1):
@@ -85,59 +135,54 @@ def plot_selected_trajectory(Ys_mean, Ys_var, Ys_names, h_seq, SAFE_SET_RADIUS=S
 def main():
     h_seq = generate_human_reference()
 
+    run_dir = DATA_DIR / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    run_dir.mkdir(parents=True, exist_ok=False)
+
     Ys_mean = []
     Ys_var = []
     Ys_names = []
     logs = {}
-    for a in AOI_SIMULATION:
-        for k in LOSSLESS_SIMULATION:
-            for i in SWITCHING_SIMULATION:
-                for j in CBF_SIMULATION:
-                    for (n_x, n_u) in HIST_SIMULATION:
-                        for clf_mode in CLF_SIMULATION:
-                            Y = []
-                            for random_seed in RANDOM_SEEDS:
-                                use_clf = clf_mode is not None
-                                lossless, switching, cbf_mode, aoi_aware = k, i, j, a
-                                no_cbf = cbf_mode in NO_CBF_VALUES
+    for aoi_aware in AOI_SIMULATION:
+        for lossless in LOSSLESS_SIMULATION:
+            for switching in SWITCHING_SIMULATION:
+                for (n_x, n_u) in HIST_SIMULATION:
+                    for clf_mode in CLF_SIMULATION:
+                        Y = []
+                        seed_logs = []
+                        for random_seed in RANDOM_SEEDS:
+                            rng = np.random.default_rng(random_seed)  # re-invoke every run so runs share the same rng
 
-                                # without a filter there is nothing to vary: run it once
-                                if no_cbf and (use_clf or (n_x, n_u) != HIST_SIMULATION[0]):
-                                    continue
+                            Y_random_seed_i = simulate_run(N_s=N_s, h_seq=h_seq, aoi_threshold_b=AOI_THRESHOLD,
+                                            aoi_threshold_f=AOI_THRESHOLD, rng=rng,
+                                            make_cbf=make, get_u_cbf=get_u_cbf,
+                                            switching=switching, lossless=lossless, aoi_aware=aoi_aware,
+                                            n_x=n_x, n_u=n_u, use_clf=clf_mode is not None,
+                                            equilibrium=clf_mode,
+                                            alpha=ALPHA, slack_weight=SLACK_WEIGHT)
+                            Y.append(Y_random_seed_i)
+                            seed_logs.append(dict(simulate_run.last_log))
 
-                                make_cbf = None if no_cbf else make
-                                get_u = None if no_cbf else get_u_cbf
-                                rng = np.random.default_rng(random_seed)  # re-invoke every run so runs share the same rng
+                        # get the mean and variance over Y:
+                        Y_mean = np.mean(Y, axis=0)
+                        Y_var = np.var(Y, axis=0)
 
-                                Y_random_seed_i = simulate_run(N_s=N_s, h_seq=h_seq, aoi_threshold_b=AOI_THRESHOLD,
-                                                aoi_threshold_f=AOI_THRESHOLD, rng=rng,
-                                                make_cbf=make_cbf, get_u_cbf=get_u,
-                                                switching=switching, lossless=lossless, aoi_aware=aoi_aware,
-                                                n_x=n_x, n_u=n_u, use_clf=use_clf,
-                                                equilibrium=clf_mode,
-                                                alpha=ALPHA, slack_weight=SLACK_WEIGHT)
-                                Y.append(Y_random_seed_i)
+                        name = (f"lossless={lossless} switch={switching} aoi_aware={aoi_aware} "
+                                f"clf={clf_mode} hist=({n_x},{n_u})")
+                        Ys_mean.append(Y_mean)
+                        Ys_var.append(Y_var)
+                        Ys_names.append(name)
+                        logs[name] = simulate_run.last_log
 
-                            # get the mean and variance over Y:
-                            Y_mean = np.mean(Y, axis=0)
-                            Y_var = np.var(Y, axis=0)
-                     
+                        meta = dict(lossless=lossless, switching=switching, aoi_aware=aoi_aware,
+                                    clf_mode=clf_mode, n_x=n_x, n_u=n_u, N_s=N_s,
+                                    aoi_threshold=AOI_THRESHOLD, alpha=ALPHA, slack_weight=SLACK_WEIGHT)
+                        save_config(run_dir, len(Ys_names), name, Y, seed_logs, h_seq, meta)
 
-                            if no_cbf:
-                                name = f"lossless={k} switch={switching} no-cbf aoi_aware={aoi_aware}"
-                            else:
-                                name = (f"lossless={k} switch={switching} cbf={cbf_mode} aoi_aware={aoi_aware} "
-                                        f"clf={clf_mode} hist=({n_x},{n_u})")
-                            Ys_mean.append(Y_mean)
-                            Ys_var.append(Y_var)
-                            Ys_names.append(name)
-                            logs[name] = simulate_run.last_log
-
-                            d = [x for x in simulate_run.last_log["delta"] if x is not None and not np.isnan(x)]
-                            if d:
-                                print(f"{name}: mean delta={np.mean(d):.4g}, steps with delta>1e-6: "
-                                      f"{np.mean(np.array(d) > 1e-6):.1%}, fallbacks: "
-                                      f"{sum(bool(f) for f in simulate_run.last_log['fallback'])}")
+                        d = [x for x in simulate_run.last_log["delta"] if x is not None and not np.isnan(x)]
+                        if d:
+                            print(f"{name}: mean delta={np.mean(d):.4g}, steps with delta>1e-6: "
+                                  f"{np.mean(np.array(d) > 1e-6):.1%}, fallbacks: "
+                                  f"{sum(bool(f) for f in simulate_run.last_log['fallback'])}")
 
     print("h_seq")
     print(h_seq)

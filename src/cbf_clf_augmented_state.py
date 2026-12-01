@@ -224,6 +224,11 @@ def get_u_cbf(solve, x_plant, u_remote, Ap, Bp, Cp, y_remote, u_prev, R=SAFE_SET
     diff = y_t - CpApxp
     r = local_radius(current_aoi)
 
+    m_vel = 1e-1
+    bd_lower, bd_upper = 0, 0.1
+    velocity_cbf_shift = AOI_THRESHOLD
+    gamma = bd_lower + (bd_upper-bd_lower)/(1+np.e**(m_vel*(current_aoi-velocity_cbf_shift)))
+
 
     rho = np.sqrt(max(R**2 - (1 - gamma) * (R**2 - y_t @ y_t), 0))
 
