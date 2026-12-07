@@ -104,7 +104,7 @@ def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, ge
         if use_filter:
             kwargs = {}
             if use_clf:
-                A_z, B_z, P, _ = clf[zeta]
+                A_z, B_z, P, alpha = clf[zeta]
                 kwargs = dict(z=build_z(Cp), A_z=A_z, B_z=B_z, P=P, alpha=alpha, slack_weight=slack_weight)
             u_applied = get_u_cbf(solve, x_plant, u_remote, Ap, Bp, Cp, y_remote, u_prev_eff,
                                   current_aoi=current_aoi, **kwargs)

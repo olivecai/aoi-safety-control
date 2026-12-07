@@ -45,7 +45,7 @@ RANDOM_SEEDS = [RNG_SEED+i for i in range(1)] # you can add more random seeds to
 
 
 HIST_SIMULATION = [(1, 1)]      # list of (n_x, n_u) history lengths, e.g. [(0, 0), (1, 1), (3, 3)]
-CLF_SIMULATION = ["tracking"]  # None = no CLF; "velocity" = velocity -> 0;
+CLF_SIMULATION = ["tracking", "velocity"]  # None = no CLF; "velocity" = velocity -> 0;
                                                  # "tracking" = position error w.r.t. last received reference
 ALPHA = 0.05                    # CLF decay per step (must NOT depend on AoI)
 SLACK_WEIGHT = 1.0             # CLF slack penalty (must NOT depend on AoI)
