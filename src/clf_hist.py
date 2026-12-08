@@ -26,7 +26,7 @@ DEBUG = False
 def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, get_u_cbf,
                  switching=True, seed=RNG_SEED, lossless=True, aoi_aware=1,
                  n_x=1, n_u=1, use_clf=True, equilibrium="velocity",
-                 alpha=0.05, slack_weight=1.0, forward_outage=None):
+                 alpha=0.05, slack_weight=SLACK_WEIGHT, forward_outage=None):
     use_filter = make_cbf is not None and get_u_cbf is not None
     modes = (MODE_HUMAN, MODE_SAFE) if switching else (MODE_HUMAN,)
 

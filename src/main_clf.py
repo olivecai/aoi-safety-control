@@ -75,6 +75,15 @@ def generate_human_reference(N=N_s, radius=HUMAN_DESIRED_TRAJ_RADIUS, distance_f
     t = np.linspace(0, 2 * np.pi * turns, N)
     return np.array([r * np.cos(t), r * np.sin(t)])
 
+def generate_circular_reference(
+    N=N_s,
+    radius=HUMAN_DESIRED_TRAJ_RADIUS,
+    turns=1,
+):
+    theta = np.linspace(0, 2 * np.pi * turns, N)
+    x = SAFE_SET_CENTER + radius * np.cos(theta)
+    y = SAFE_SET_CENTER + radius * np.sin(theta)
+    return np.vstack((x, y))
 
 def generate_straight_exit_reference(N=N_s, start_radius=STRAIGHT_EXIT_START_RADIUS,
                                      end_radius=STRAIGHT_EXIT_END_RADIUS,
@@ -84,6 +93,16 @@ def generate_straight_exit_reference(N=N_s, start_radius=STRAIGHT_EXIT_START_RAD
     direction = np.asarray(direction, dtype=float)
     direction /= np.linalg.norm(direction)
     return radii[np.newaxis, :] * direction[:, np.newaxis]
+
+
+def generate_skinny_ellipse_reference(N=N_s,
+                                      major_radius=SKINNY_ELLIPSE_MAJOR_RADIUS,
+                                      minor_radius=SKINNY_ELLIPSE_MINOR_RADIUS):
+    """Right-half ellipse: leaves inward, rams toward +x, then curves back."""
+    theta = np.linspace(-np.pi / 2.0, np.pi / 2.0, N)
+    x = SAFE_SET_CENTER + major_radius * np.cos(theta)
+    y = SAFE_SET_CENTER + minor_radius * np.sin(theta)
+    return np.vstack((x, y))
 
 
 def plot_selected_trajectory(Ys_mean, Ys_var, Ys_names, h_seq, SAFE_SET_RADIUS=SAFE_SET_RADIUS, SAFE_SET_CENTER=SAFE_SET_CENTER):
@@ -151,16 +170,17 @@ def plot_straight_exit_scenario(Y, h_seq, seed_logs, outage_start, outage_end,
     ax_traj.plot(safe_center + safe_radius * np.cos(theta),
                  safe_center + safe_radius * np.sin(theta),
                  color="tab:green", linewidth=1.5, label="safe set")
-    ax_traj.plot(h_seq[0], h_seq[1], "k--", linewidth=1.5, label="desired straight exit")
+    ax_traj.plot(h_seq[0], h_seq[1], "k--", linewidth=1.5, label="desired crash-and-return reference")
     ax_traj.plot(Y[0], Y[1], color="tab:red", linewidth=2.0, label="mean plant trajectory")
 
-    in_outage = h_seq[:, outage_start:outage_end]
-    ax_traj.plot(in_outage[0], in_outage[1], color="tab:orange", linewidth=4.0,
-                 alpha=0.8, label="forward-link outage")
-    ax_traj.scatter(h_seq[0, outage_start], h_seq[1, outage_start], marker="o",
-                    color="tab:blue", s=45, zorder=5, label="outage starts")
-    ax_traj.scatter(h_seq[0, outage_end - 1], h_seq[1, outage_end - 1], marker="x",
-                    color="tab:red", s=55, zorder=5, label="outage ends")
+    if outage_start is not None and outage_end is not None:
+        in_outage = h_seq[:, outage_start:outage_end]
+        ax_traj.plot(in_outage[0], in_outage[1], color="tab:orange", linewidth=4.0,
+                     alpha=0.8, label="forced forward-link outage")
+        ax_traj.scatter(h_seq[0, outage_start], h_seq[1, outage_start], marker="o",
+                        color="tab:blue", s=45, zorder=5, label="outage starts")
+        ax_traj.scatter(h_seq[0, outage_end - 1], h_seq[1, outage_end - 1], marker="x",
+                        color="tab:red", s=55, zorder=5, label="outage ends")
     ax_traj.set_xlabel("x")
     ax_traj.set_ylabel("y")
     ax_traj.set_aspect("equal", adjustable="box")
@@ -198,12 +218,11 @@ def plot_rebound_diagnostics(seed_logs, h_seq, outage_start, outage_end,
     velocities = np.asarray([np.asarray(log["velocity"]) for log in seed_logs], dtype=float)
     mean_positions = np.mean(positions, axis=0)
 
-    direction = np.asarray(STRAIGHT_EXIT_DIRECTION, dtype=float)
-    direction /= np.linalg.norm(direction)
-
     mean_velocities = np.mean(velocities, axis=0)
-    radial_velocity = mean_velocities @ direction
-    radial_distance = np.linalg.norm(mean_positions - np.asarray([safe_center, safe_center]), axis=1)
+    relative_positions = mean_positions - np.asarray([safe_center, safe_center])
+    radial_distance = np.linalg.norm(relative_positions, axis=1)
+    direction = relative_positions / np.maximum(radial_distance[:, np.newaxis], 1e-12)
+    radial_velocity = np.sum(mean_velocities * direction, axis=1)
     clearance = radial_distance - safe_radius
 
     crossing_candidates = np.flatnonzero(clearance >= 0)
@@ -265,9 +284,20 @@ def plot_rebound_diagnostics(seed_logs, h_seq, outage_start, outage_end,
 
 
 def main():
-    h_seq = (generate_straight_exit_reference()
-             if STRAIGHT_EXIT else generate_human_reference())
+    forward_outage = ((FORWARD_OUTAGE_START, FORWARD_OUTAGE_END)
+                      if FORCE_FORWARD_OUTAGE else None)
 
+    if HUMAN_TRAJECTORY == "circle":
+        h_seq = generate_circular_reference(
+            radius=SAFE_SET_RADIUS,
+            turns=1,
+        )
+    elif HUMAN_TRAJECTORY == "skinny_ellipse":
+        h_seq = generate_skinny_ellipse_reference()
+    elif HUMAN_TRAJECTORY == "straight":
+        h_seq = generate_straight_exit_reference()
+    else:
+        h_seq = generate_human_reference()
     run_dir = DATA_DIR / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     run_dir.mkdir(parents=True, exist_ok=False)
 
@@ -292,7 +322,7 @@ def main():
                                             n_x=n_x, n_u=n_u, use_clf=clf_mode is not None,
                                             equilibrium=clf_mode,
                                             alpha=ALPHA, slack_weight=SLACK_WEIGHT,
-                                            forward_outage=(FORWARD_OUTAGE_START, FORWARD_OUTAGE_END))
+                                            forward_outage=forward_outage)
                             Y.append(Y_random_seed_i)
                             seed_logs.append(dict(simulate_run.last_log))
 
@@ -312,6 +342,8 @@ def main():
                                     aoi_threshold=AOI_THRESHOLD, alpha=ALPHA, slack_weight=SLACK_WEIGHT,
                                     safe_radius=SAFE_SET_RADIUS, safe_center=SAFE_SET_CENTER,
                                     straight_exit=STRAIGHT_EXIT,
+                                    human_trajectory=HUMAN_TRAJECTORY,
+                                    force_forward_outage=FORCE_FORWARD_OUTAGE,
                                     outage_start=FORWARD_OUTAGE_START,
                                     outage_end=FORWARD_OUTAGE_END)
                         save_config(run_dir, len(Ys_names), name, Y, seed_logs, h_seq, meta)
@@ -325,7 +357,7 @@ def main():
     print("h_seq")
     print(h_seq)
     plot_selected_trajectory(Ys_mean, Ys_var, Ys_names, h_seq)
-    if STRAIGHT_EXIT:
+    if HUMAN_TRAJECTORY in ("straight", "skinny_ellipse"):
         plot_straight_exit_scenario(Y_mean, h_seq, seed_logs,
                                     FORWARD_OUTAGE_START, FORWARD_OUTAGE_END)
         plot_rebound_diagnostics(seed_logs, h_seq,
