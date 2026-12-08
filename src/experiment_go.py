@@ -41,7 +41,7 @@ SWITCHING_SIMULATION =[SWITCHING^1]
 CBF_SIMULATION = [USE_CLF_CBF_LOCAL_LIMIT]
 LOSSLESS_SIMULATION=[LOSSLESS^1]
 AOI_SIMULATION=[AOI_AWARE^1]
-RANDOM_SEEDS = [RNG_SEED+i for i in range(100)] # you can add more random seeds to this list to run multiple runs of the same simulation with different random seeds, and then take the mean and variance of the results
+RANDOM_SEEDS = [RNG_SEED+i for i in range(1)] # you can add more random seeds to this list to run multiple runs of the same simulation with different random seeds, and then take the mean and variance of the results
 
 
 HIST_SIMULATION = [(1, 1)]      # list of (n_x, n_u) history lengths, e.g. [(0, 0), (1, 1), (3, 3)]
@@ -50,4 +50,12 @@ CLF_SIMULATION = ["tracking"]  # None = no CLF; "velocity" = velocity -> 0;
 ALPHA = 0.05                    # CLF decay per step (must NOT depend on AoI)
 SLACK_WEIGHT = 1.0             # CLF slack penalty (must NOT depend on AoI)
 NO_CBF_VALUES = (None, False, 0, "none", "None")   # cbf_mode values meaning "no filter"
+
+# Straight-line crash scenario
+STRAIGHT_EXIT = True
+STRAIGHT_EXIT_DIRECTION = (1.0, 0.0)
+STRAIGHT_EXIT_START_RADIUS = 0.50 * SAFE_SET_RADIUS
+STRAIGHT_EXIT_END_RADIUS = 1.50 * SAFE_SET_RADIUS
+FORWARD_OUTAGE_START = 200
+FORWARD_OUTAGE_END = 700
 

@@ -26,7 +26,7 @@ DEBUG = False
 def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, get_u_cbf,
                  switching=True, seed=RNG_SEED, lossless=True, aoi_aware=1,
                  n_x=1, n_u=1, use_clf=True, equilibrium="velocity",
-                 alpha=0.05, slack_weight=1.0):
+                 alpha=0.05, slack_weight=1.0, forward_outage=None):
     use_filter = make_cbf is not None and get_u_cbf is not None
     modes = (MODE_HUMAN, MODE_SAFE) if switching else (MODE_HUMAN,)
 
@@ -62,7 +62,8 @@ def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, ge
 
     hist = History(x_plant, n_x=n_x, n_u=n_u, m=m)
     log = {"V_now": [], "delta": [], "status": [], "fallback": [], "aoi": [],
-           "pos_err_held": [], "pos_err_true": []}
+           "pos_err_held": [], "pos_err_true": [], "sigma_f": [], "sigma_b": [],
+           "position": [], "velocity": [], "u_applied": []}
 
     def build_z(Cp_now):
         z = hist.z()
@@ -81,7 +82,11 @@ def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, ge
             
             sigma_f = int(rng.random() < (p1_f if sigma_f else 1 - p0_f))
             sigma_b = int(rng.random() < (p1_b if sigma_b else 1 - p0_b))
-            
+
+        if forward_outage is not None:
+            outage_start, outage_end = forward_outage
+            if outage_start <= t < outage_end:
+                sigma_f = 0
 
         aoi_f = aoi(sigma_f, aoi_f, AOI_CAP)
         aoi_b = aoi(sigma_b, aoi_b, AOI_CAP)
@@ -119,8 +124,13 @@ def simulate_run(N_s, h_seq, aoi_threshold_f, aoi_threshold_b, rng, make_cbf, ge
 
         # tracking-error diagnostics (position, before the update): held vs true reference
         pos = x_plant[0, :]
+        log["position"].append(pos.copy())
+        log["velocity"].append(x_plant[1, :].copy())
+        log["u_applied"].append(np.asarray(u_applied).reshape(-1).copy())
         log["pos_err_held"].append(float(np.linalg.norm(pos - h_rx / Cp[0, 0])))
         log["pos_err_true"].append(float(np.linalg.norm(pos - h / Cp[0, 0])))
+        log["sigma_f"].append(sigma_f)
+        log["sigma_b"].append(sigma_b)
 
         # plant update
         x_next = Ap @ x_plant + Bp @ u_applied

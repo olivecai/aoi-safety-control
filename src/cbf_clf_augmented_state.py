@@ -47,77 +47,77 @@ def build_augmented(Ap, Bp, n_x=1, n_u=1):
             A_z[dx + j * m:dx + (j + 1) * m, dx + (j - 1) * m:dx + j * m] = np.eye(m)
     return A_z, B_z
 
-# def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.0,
-#                eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, verbose=False, aoi=1):
-#     n, m = Ap.shape[0], Bp.shape[1]
-#     A_z, B_z = build_augmented(Ap, Bp, n_x, n_u)
-
-   
-#     slope = -0.3
-#     bd_lower, bd_upper = 10,10
-#     aoi_weight = bd_lower + (bd_upper-bd_lower)/(1+np.e**(slope*(aoi-AOI_THRESHOLD)))
-
-#     w = 1000*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
-#     wv = 1
-#     if equilibrium == "tracking":
-#         diag = [w * q_pos, q_vel] + [stale_scale * w * q_pos, stale_scale * q_vel] * n_x
-#     elif equilibrium == "velocity":
-#         diag = [ eps_pos,wv* q_vel] + [eps_pos, wv* stale_scale * q_vel] * n_x
-#         # diag = [ w*,wv* q_vel] + [w*q_pos, wv* stale_scale * q_vel] * n_x
-
-#     else:
-#         raise ValueError(f"unknown equilibrium: {equilibrium!r}")
-#     diag += [eps_u] * (m * n_u)
-#     Q_z = np.diag(diag)
-
-#     assert np.max(np.abs(np.linalg.eigvals(A_z))) < 1, "unforced augmented system is not Schur stable"
-#     P = solve_discrete_lyapunov(A_z.T, Q_z)          # A_z' P A_z - P = -Q_z
-#     P = (P + P.T) / 2
-#     assert np.all(np.linalg.eigvalsh(P) > 0), "P not positive definite"
-
-#     alpha_max = float(eigh(Q_z, P, eigvals_only=True).min())   # V+ <= (1 - alpha_max) V when u = 0
-#     print("alpha_max (u=0):", alpha_max, " cond(P):", np.linalg.cond(P))
-#     return A_z, B_z, P, alpha_max      # 4th output is now alpha_max, not K
-
-def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.0, 
-               eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, use_dare=True, aoi=1):
+def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.0,
+               eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, verbose=False, aoi=1):
     n, m = Ap.shape[0], Bp.shape[1]
     A_z, B_z = build_augmented(Ap, Bp, n_x, n_u)
-    
-    slope = -0.5
-    bd_lower, bd_upper = 5,10
-    
+
+   
+    slope = -0.3
+    bd_lower, bd_upper = 10,10
     aoi_weight = bd_lower + (bd_upper-bd_lower)/(1+np.e**(slope*(aoi-AOI_THRESHOLD)))
 
     w = 1000*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
     wv = 1
-    # print(aoi)
     if equilibrium == "tracking":
         diag = [w * q_pos, q_vel] + [stale_scale * w * q_pos, stale_scale * q_vel] * n_x
     elif equilibrium == "velocity":
         diag = [ eps_pos,wv* q_vel] + [eps_pos, wv* stale_scale * q_vel] * n_x
         # diag = [ w*,wv* q_vel] + [w*q_pos, wv* stale_scale * q_vel] * n_x
+
     else:
         raise ValueError(f"unknown equilibrium: {equilibrium!r}")
-        
     diag += [eps_u] * (m * n_u)
     Q_z = np.diag(diag)
-    R = 100000 * r * np.eye(m) # i noticed that a high weight made the tracking clf better.100000 is kind of bonkers, but it works and its simply numerical, i guess
 
-    if use_dare:
-        P = solve_discrete_are(A_z, B_z, Q_z, R)
-    else:
-        P = solve_discrete_lyapunov(A_z.T, Q_z)
-        
+    assert np.max(np.abs(np.linalg.eigvals(A_z))) < 1, "unforced augmented system is not Schur stable"
+    P = solve_discrete_lyapunov(A_z.T, Q_z)          # A_z' P A_z - P = -Q_z
     P = (P + P.T) / 2
-    L = np.linalg.cholesky(P).T  # P = L^T L
+    assert np.all(np.linalg.eigvalsh(P) > 0), "P not positive definite"
+
+    alpha_max = float(eigh(Q_z, P, eigvals_only=True).min())   # V+ <= (1 - alpha_max) V when u = 0
+    print("alpha_max (u=0):", alpha_max, " cond(P):", np.linalg.cond(P))
+    return A_z, B_z, P, alpha_max      # 4th output is now alpha_max, not K
+
+# def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.0, 
+#                eps_pos=1e-2, stale_scale=1.0, eps_u=1e-2, r=1.0, use_dare=True, aoi=1):
+#     n, m = Ap.shape[0], Bp.shape[1]
+#     A_z, B_z = build_augmented(Ap, Bp, n_x, n_u)
     
-    K = np.linalg.solve(R + B_z.T @ P @ B_z, B_z.T @ P @ A_z)
-    A_cl = A_z - B_z @ K
-    rate = np.linalg.norm(L @ A_cl @ np.linalg.inv(L), 2) ** 2
-    alpha_max = 1.0 - rate
+#     slope = -0.5
+#     bd_lower, bd_upper = 5,10
     
-    return A_z, B_z, P, alpha_max/2
+#     aoi_weight = bd_lower + (bd_upper-bd_lower)/(1+np.e**(slope*(aoi-AOI_THRESHOLD)))
+
+#     w = 1000*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
+#     wv = 1
+#     # print(aoi)
+#     if equilibrium == "tracking":
+#         diag = [w * q_pos, q_vel] + [stale_scale * w * q_pos, stale_scale * q_vel] * n_x
+#     elif equilibrium == "velocity":
+#         diag = [ eps_pos,wv* q_vel] + [eps_pos, wv* stale_scale * q_vel] * n_x
+#         # diag = [ w*,wv* q_vel] + [w*q_pos, wv* stale_scale * q_vel] * n_x
+#     else:
+#         raise ValueError(f"unknown equilibrium: {equilibrium!r}")
+        
+#     diag += [eps_u] * (m * n_u)
+#     Q_z = np.diag(diag)
+#     R = 100000 * r * np.eye(m) # i noticed that a high weight made the tracking clf better.100000 is kind of bonkers, but it works and its simply numerical, i guess
+
+#     if use_dare:
+#         P = solve_discrete_are(A_z, B_z, Q_z, R)
+#     else:
+#         P = solve_discrete_lyapunov(A_z.T, Q_z)
+        
+#     P = (P + P.T) / 2
+#     L = np.linalg.cholesky(P).T  # P = L^T L
+    
+#     K = np.linalg.solve(R + B_z.T @ P @ B_z, B_z.T @ P @ A_z)
+#     A_cl = A_z - B_z @ K
+#     rate = np.linalg.norm(L @ A_cl @ np.linalg.inv(L), 2) ** 2
+#     alpha_max = 1.0 - rate
+    
+#     return A_z, B_z, P, alpha_max/2
 
 
 
