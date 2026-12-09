@@ -126,7 +126,9 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
                 if len(run_dirs) > 1:
                     name = f"{run_dir.name}: {name}"
 
+                Y = np.asarray(data["Y"])
                 Y_mean = np.asarray(data["Y_mean"])
+                Y_var = np.asarray(data["Y_var"])
                 h = np.asarray(data["h_seq"])
 
                 if Y_mean.ndim != 2 or Y_mean.shape[0] != 2:
@@ -138,32 +140,45 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
                 elif not np.array_equal(h_seq, h):
                     print(f"warning: {path} uses a different reference; it is still included")
 
-                curves.append((name, Y_mean, h, meta))
+                sigma_union = None
+                sigma_keys = [key for key in data.files if key.endswith("__sigma_f")]
+                if sigma_keys:
+                    sigma_union = np.zeros(h.shape[-1], dtype=bool)
+                    for key in sigma_keys:
+                        sigma = np.asarray(data[key]).reshape(-1)
+                        n = min(sigma_union.size, sigma.size)
+                        sigma_union[:n] |= sigma[:n] == 0
+
+                outage_enabled = bool(meta.get("force_forward_outage", meta.get("FORCE_FORWARD_OUTAGE", False)))
+                sigma_union = None
+                if outage_enabled:
+                    sigma_union = np.zeros(Y_mean.shape[-1], dtype=bool)
+                    start = int(meta.get("outage_start", meta.get("FORWARD_OUTAGE_START", 0)))
+                    end = int(meta.get("outage_end", meta.get("FORWARD_OUTAGE_END", 0)))
+                    sigma_union[start:min(end, sigma_union.size)] = True
+
+                curves.append((name, Y, Y_mean, Y_var, h, meta, sigma_union))
 
     if not curves:
         print("no valid trajectories found")
         return None
 
     if safe_radius is None:
-        safe_radius = float(curves[0][3].get("safe_radius", 4.0))
+        safe_radius = float(curves[0][5].get("safe_radius", 4.0))
     if safe_center is None:
-        safe_center = float(curves[0][3].get("safe_center", 0.0))
+        safe_center = float(curves[0][5].get("safe_center", 0.0))
 
-    fig, (ax_xy, ax_clearance, ax_velocity) = plt.subplots(
-        3, 1, figsize=(11, 11),
-        gridspec_kw={"height_ratios": [3.0, 1.2, 1.2]})
+    fig, (ax_clearance, ax_velocity) = plt.subplots(
+        2, 1, figsize=(11, 7), sharex=True,
+        gridspec_kw={"height_ratios": [1.2, 1.0]})
 
-    theta = np.linspace(0, 2 * np.pi, 400)
-    ax_xy.plot(safe_center + safe_radius * np.cos(theta),
-               safe_center + safe_radius * np.sin(theta),
-               color="tab:green", linewidth=1.5, label="safe set")
+    ax_clearance.set_title("Safe-set radial clearance")
+    ax_velocity.set_title("Plant radial velocity")
 
-    first_h = curves[0][2]
-    ax_xy.plot(first_h[0], first_h[1], "k--", linewidth=1.5,
-               alpha=0.7, label="desired reference")
-
+    loss_intervals = None
     metrics = []
-    for name, Y_mean, h, meta in curves:
+
+    for name, Y, Y_mean, Y_var, h, meta, sigma_union in curves:
         position = Y_mean.T - np.asarray([safe_center, safe_center])
         radial_distance = np.linalg.norm(position, axis=1)
         clearance = radial_distance - safe_radius
@@ -171,6 +186,47 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
         velocity = np.vstack((np.zeros((1, 2)), np.diff(Y_mean.T, axis=0)))
         direction = position / np.maximum(np.linalg.norm(position, axis=1, keepdims=True), 1e-12)
         radial_velocity = np.sum(velocity * direction, axis=1)
+        if meta["clf_mode"] == "tracking":
+            controller = " with Tracking CLF" 
+        elif meta["clf_mode"] == "velocity":
+            controller = " with Velocity CLF"
+        else:
+            controller = " without CLF"
+        # label = f"AoI-aware - {controller}" if meta["aoi_aware"] else f"Naive - {controller}"
+        label = "AoI-aware" if meta["aoi_aware"] else "AoI-ignorant" 
+        label += controller
+        line, = ax_clearance.plot(clearance, linewidth=1.8, label=label)
+        color = line.get_color()
+        ax_velocity.plot(radial_velocity, linewidth=1.8, color=color, label=label)
+
+        # Compute seed-level clearance and radial velocity when individual trajectories exist.
+        if Y.ndim == 3:
+            seed_position = Y - np.asarray([safe_center, safe_center]).reshape(1, 2, 1)
+            seed_radial = np.linalg.norm(seed_position, axis=1).T - safe_radius
+            seed_velocity = np.concatenate((
+                np.zeros((Y.shape[0], 1, 2)),
+                np.diff(Y.transpose(0, 2, 1), axis=1)
+            ), axis=1)
+            seed_direction = Y.transpose(0, 2, 1) - np.asarray([safe_center, safe_center])
+            seed_direction /= np.maximum(np.linalg.norm(seed_direction, axis=2, keepdims=True), 1e-12)
+            seed_radial_velocity = np.sum(seed_velocity * seed_direction, axis=2)
+
+            n_seeds = Y.shape[0]
+            clearance_std = np.std(seed_radial, axis=1, ddof=1) if n_seeds > 1 else np.zeros_like(clearance)
+            velocity_std = np.std(seed_radial_velocity, axis=0, ddof=1) if n_seeds > 1 else np.zeros_like(radial_velocity)
+            clearance_ci = 1.96 * clearance_std / np.sqrt(n_seeds)
+            velocity_ci = 1.96 * velocity_std / np.sqrt(n_seeds)
+            time = np.arange(clearance.size)
+            ax_clearance.fill_between(time, clearance - clearance_ci,
+                                      clearance + clearance_ci,
+                                      color=color, alpha=0.15, linewidth=0.0
+                                    #   label=f"{label} 95% CI"
+                                      )
+            ax_velocity.fill_between(time, radial_velocity - velocity_ci,
+                                     radial_velocity + velocity_ci,
+                                     color=color, alpha=0.15, linewidth=0.0
+                                    #  label=f"{label} 95% CI"
+                                     )
 
         crossing_candidates = np.flatnonzero(clearance >= 0)
         crossing = int(crossing_candidates[0]) if crossing_candidates.size else None
@@ -180,10 +236,13 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
             if inward.size:
                 rebound = crossing + int(inward[0])
 
-        line, = ax_xy.plot(Y_mean[0], Y_mean[1], linewidth=1.8, label=name)
-        color = line.get_color()
-        ax_clearance.plot(clearance, linewidth=1.8, color=color, label=name)
-        ax_velocity.plot(radial_velocity, linewidth=1.8, color=color, label=name)
+        if sigma_union is not None:
+            changed = np.diff(np.pad(sigma_union.astype(int), (1, 1)))
+            starts = np.flatnonzero(changed == 1)
+            ends = np.flatnonzero(changed == -1)
+            current_intervals = list(zip(starts.tolist(), ends.tolist()))
+            if loss_intervals is None:
+                loss_intervals = current_intervals
 
         metrics.append({
             "name": name,
@@ -192,24 +251,45 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
             "max_outside_penetration": float(np.max(clearance)),
         })
 
-    ax_xy.set_aspect("equal", adjustable="box")
-    ax_xy.set_xlabel("x")
-    ax_xy.set_ylabel("y")
-    ax_xy.grid(alpha=0.25)
+    if loss_intervals:
+        for start, end in loss_intervals:
+            stop = max(start, end - 1)
+            ax_clearance.axvspan(start, stop, color="tab:red", alpha=0.12,
+                                 label="forced forward outage")
+            ax_velocity.axvspan(start, stop, color="tab:red", alpha=0.12)
 
-    ax_clearance.axhline(0.0, color="tab:green", linestyle="--", linewidth=1.2)
     ax_clearance.set_ylabel("radial clearance")
+    ax_clearance.set_xlim(0, 1250)
     ax_clearance.grid(alpha=0.25)
 
     ax_velocity.axhline(0.0, color="black", linestyle="--", linewidth=1.0)
     ax_velocity.set_xlabel("time step")
     ax_velocity.set_ylabel("radial velocity")
     ax_velocity.grid(alpha=0.25)
+    ax_velocity.set_xlim(0, 1250)
 
-    for ax in (ax_xy, ax_clearance, ax_velocity):
-        ax.legend(loc="best", fontsize="small")
+    # Increase legend font size
+    ax_clearance.legend(fontsize=14)
+    ax_velocity.legend(fontsize=14)
+
+    # Increase axis labels and title font sizes
+    ax_clearance.set_xlabel("Time (ms)", fontsize=14)
+    ax_clearance.set_ylabel("Radial Clearance", fontsize=14)
+    ax_clearance.set_title("Average Safe Set Radial Clearance Over 100 Trajectories", fontsize=16)
+
+    # Increase axis labels and title font sizes
+    ax_velocity.set_xlabel("Time (ms)", fontsize=14)
+    ax_velocity.set_ylabel("Radial Velocity", fontsize=14)
+    ax_velocity.set_title("Average Plant Radial Velocity Over 100 Trajectories", fontsize=16)
+
+    # Increase tick label (numbers on axes) font sizes
+    ax_clearance.tick_params(axis='both', labelsize=12)
+    ax_velocity.tick_params(axis='both', labelsize=12)
 
     fig.tight_layout()
+
+    for ax in (ax_clearance, ax_velocity):
+        ax.legend(loc="lower right")
 
     if show:
         plt.show()
@@ -218,7 +298,7 @@ def plot_trajectory_comparison(run_dirs=None, show=True,
     for item in metrics:
         print(item)
 
-    return fig, (ax_xy, ax_clearance, ax_velocity), metrics
+    return fig, (ax_clearance, ax_velocity), metrics
 
 
 def main():

@@ -117,7 +117,7 @@ def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.
     rate = np.linalg.norm(L @ A_cl @ np.linalg.inv(L), 2) ** 2
     alpha_max = 1.0 - rate
     
-    return A_z, B_z, P, alpha_max/2
+    return A_z, B_z, P, alpha_max
 
 
 
