@@ -89,8 +89,8 @@ def clf_params(Ap, Bp, n_x=1, n_u=1, equilibrium="velocity", q_pos=1.0, q_vel=1.
     
     aoi_weight = bd_lower + (bd_upper-bd_lower)/(1+np.e**(slope*(aoi-AOI_THRESHOLD)))
 
-    w = 100*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
-    wv = 1
+    w = 1000*aoi_weight # nov 24 2026: i noticed that a high weight made the traacking CLF perform super well
+    wv = 1 * aoi_weight
     # print(aoi)
     if equilibrium == "tracking":
         diag = [w * q_pos, q_vel] + [stale_scale * w * q_pos, stale_scale * q_vel] * n_x

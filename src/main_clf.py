@@ -78,11 +78,21 @@ def generate_human_reference(N=N_s, radius=HUMAN_DESIRED_TRAJ_RADIUS, distance_f
 def generate_circular_reference(
     N=N_s,
     radius=HUMAN_DESIRED_TRAJ_RADIUS,
-    turns=1,
+    entrance_turns=CIRCLE_ENTRANCE_TURNS,
+    circle_turns=CIRCLE_TURNS,
 ):
-    theta = np.linspace(0, 2 * np.pi * turns, N)
-    x = SAFE_SET_CENTER + radius * np.cos(theta)
-    y = SAFE_SET_CENTER + radius * np.sin(theta)
+    """Spiral from the center to the boundary, then follow one complete circle."""
+    theta = np.linspace(0, 2 * np.pi * (entrance_turns + circle_turns), N)
+    entrance_end = 2 * np.pi * entrance_turns
+
+    radii = np.where(
+        theta <= entrance_end,
+        np.maximum(theta / entrance_end, 0.0) * (radius - SAFE_SET_EPSILON),
+        radius,
+    )
+
+    x = SAFE_SET_CENTER + radii * np.cos(theta)
+    y = SAFE_SET_CENTER + radii * np.sin(theta)
     return np.vstack((x, y))
 
 def generate_straight_exit_reference(N=N_s, start_radius=STRAIGHT_EXIT_START_RADIUS,
@@ -290,7 +300,8 @@ def main():
     if HUMAN_TRAJECTORY == "circle":
         h_seq = generate_circular_reference(
             radius=SAFE_SET_RADIUS,
-            turns=1,
+            entrance_turns=CIRCLE_ENTRANCE_TURNS,
+            circle_turns=CIRCLE_TURNS,
         )
     elif HUMAN_TRAJECTORY == "skinny_ellipse":
         h_seq = generate_skinny_ellipse_reference()
