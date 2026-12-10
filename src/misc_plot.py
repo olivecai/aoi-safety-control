@@ -2,8 +2,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 # parameters (match get_u_cbf in your code)
-b_l, b_u = 0.0, 0.1      # sigmoid lower / upper bounds
-m = 0.1                  # slope
+b_l, b_u = 5, 30      # sigmoid lower / upper bounds
+m = -0.5                  # slope
 Delta_bar = 13           # AoI threshold (use 16 for the value from Yeh et al.)
 
 def gamma_hat(delta):
@@ -35,13 +35,13 @@ ax.set_xticks(ticks)
 ax.set_xticklabels([r"$\bar{\Delta}$" if t == Delta_bar else str(t) for t in ticks])
 
 ax.set_xlabel(r"AoI of forward link, $\Delta_f$ (steps)", fontsize=14)
-ax.set_ylabel(r"$\hat{\gamma}(\Delta_f)$", fontsize=14)
+ax.set_ylabel(r"$\hat{\omega}(\Delta_f)$", fontsize=14)
 ax.set_yticks([b_l, gamma_hat(Delta_bar), b_u])
 ax.set_yticklabels([r"$b_l$", f"{gamma_hat(Delta_bar):.3f}", r"$b_u$"])
 ax.set_xlim(1, 50)
 ax.grid(alpha=0.3)
 ax.legend(frameon=False)
-ax.set_title("AoI Aware CBF Decay Parameter", fontsize=18)
+ax.set_title("AoI Aware CLF Weight Parameter", fontsize=18)
 ax.tick_params(axis="both", labelsize=12)
 ax.legend(fontsize=12)
 fig.tight_layout()

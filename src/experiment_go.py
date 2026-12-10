@@ -45,14 +45,14 @@ RANDOM_SEEDS = [RNG_SEED+i for i in range(100)] # you can add more random seeds 
 
 
 HIST_SIMULATION = [(1, 1)]      # list of (n_x, n_u) history lengths, e.g. [(0, 0), (1, 1), (3, 3)]
-CLF_SIMULATION = ["velocity"]  # None = no CLF; "velocity" = velocity -> 0;
+CLF_SIMULATION = ["tracking"]  # None = no CLF; "velocity" = velocity -> 0;
                                                  # "tracking" = position error w.r.t. last received reference
 ALPHA = .05                   # CLF decay per step (must NOT depend on AoI)
 SLACK_WEIGHT = 1.0             # CLF slack penalty (must NOT depend on AoI)
 NO_CBF_VALUES = (None, False, 0, "none", "None")   # cbf_mode values meaning "no filter"
 
 # Crash-reference scenario
-HUMAN_TRAJECTORY = "straight"  # "straight", "skinny_ellipse", "circle", or "spiral"
+HUMAN_TRAJECTORY = "spiral"  # "straight", "skinny_ellipse", "circle", or "spiral"
 STRAIGHT_EXIT = HUMAN_TRAJECTORY == "straight"
 STRAIGHT_EXIT_DIRECTION = (1.0, 0.0)
 STRAIGHT_EXIT_START_RADIUS = 0.50 * SAFE_SET_RADIUS
@@ -61,7 +61,7 @@ STRAIGHT_EXIT_END_RADIUS = 1.50 * SAFE_SET_RADIUS
 SKINNY_ELLIPSE_MAJOR_RADIUS = 1.50 * SAFE_SET_RADIUS
 SKINNY_ELLIPSE_MINOR_RADIUS = 0.15
 
-FORCE_FORWARD_OUTAGE = True
+FORCE_FORWARD_OUTAGE = False
 FORWARD_OUTAGE_START = 300
 FORWARD_OUTAGE_END = 700
 
